@@ -1,0 +1,139 @@
+# Architecture
+
+This document describes the design of the booking platform. It is a proof of concept. Most of it is planned, not built. The [services table](#oci-services) shows what exists today.
+
+## The problem
+
+Small clinics and salons lose money when customers do not show up. Cheap booking tools often crash on busy mornings, when they are needed most.
+
+The platform does two things:
+
+- It takes bookings, even when many people book at once.
+- It sends reminders, so fewer people forget.
+
+## Requirements
+
+### What it must do
+
+- A business can set its open times.
+- A customer can book, move or cancel a slot.
+- A customer gets a reminder before the visit.
+- A cancelled slot becomes free for someone else.
+
+### How well it must do it
+
+- **Correct:** a slot is never booked twice.
+- **Available:** it stays up on busy mornings and when one node fails.
+- **Separate:** one business can never see the data of another.
+- **Private:** only the load balancer accepts traffic from the internet for the app.
+- **Low cost:** it uses small sizes that suit a proof of concept.
+
+### Out of scope
+
+- Payments.
+- A mobile app.
+- Running in more than one region.
+- Real customer or patient data. All test data is made up.
+
+## Success criteria
+
+These are targets. Nothing has been measured yet.
+
+| Goal | Target | How we test it |
+|---|---|---|
+| Handles a busy morning | 50 bookings per second for 10 minutes, with under 1% errors | Load test |
+| Stays fast | 95% of requests take under 500 ms | Same load test |
+| No double bookings | 0 double bookings when 100 users try for one slot | Concurrency test |
+| Survives a node failure | Service recovers within 2 minutes | Drain one node |
+| Reminders go out | 99% are sent within 5 minutes of the due time | Compare due times with sent times |
+
+The business goal is fewer no-shows. A proof of concept has no real customers, so we do not measure that here.
+
+## Layered design
+
+```mermaid
+flowchart TB
+    user["Customers and businesses"]
+    admin["Admin"]
+
+    subgraph vcn["OKE-VCN 10.0.0.0/16"]
+        subgraph public["Public subnet 10.0.0.0/24"]
+            lb["Load balancer (planned)"]
+            ops["ops-host VM"]
+        end
+        subgraph private["Private subnet 10.0.1.0/24"]
+            api["Booking API on OKE (planned)"]
+            worker["Reminder worker on OKE (planned)"]
+            db[("Shared database (planned)")]
+        end
+        nat["NAT gateway"]
+    end
+
+    sender["Reminder service (planned)"]
+
+    user -->|HTTPS| lb
+    lb --> api
+    api --> db
+    worker --> db
+    worker --> nat
+    nat --> sender
+    admin -->|SSH| ops
+    ops -->|Terraform and kubectl| private
+```
+
+### 1. Edge
+
+The load balancer sits in the public subnet. It is the only way in for app users. It handles HTTPS and passes requests to healthy pods.
+
+### 2. Application
+
+Two small services run on OKE in the private subnet.
+
+- **Booking API:** handles requests from users. It keeps no state, so we can add more copies when it is busy.
+- **Reminder worker:** finds visits that are coming up and sends reminders. It runs apart from the API, so slow reminders do not slow down bookings.
+
+### 3. Data
+
+One shared database holds the data for every business. Each tenant-owned row carries a `business_id`. A database rule stops two bookings for the same slot. The database has no public address. The engine will be chosen in a later step.
+
+### 4. Operations
+
+The ops-host VM runs Terraform and kubectl. It signs in to OCI as an instance principal, so there are no API keys to store. Logs and metrics will show how the app is doing.
+
+### 5. Security
+
+Security applies to every layer.
+
+- **Identity:** access comes from IAM policies, not stored keys.
+- **Network:** worker nodes and the database are private. SSH to ops-host is limited to a known address.
+- **Secrets:** secrets stay out of the repo. The plan is to keep them in OCI Vault.
+- **Data:** every query is limited to one business.
+
+## How a booking works
+
+1. A customer picks a slot and sends the request over HTTPS.
+2. The load balancer passes it to a booking API pod.
+3. The API saves the booking. If the slot is already taken, the database refuses it.
+4. The customer sees a clear answer: booked, or pick another slot.
+5. Later, the reminder worker finds the booking and sends a reminder.
+
+## OCI services
+
+| Service | What it does here | Why we chose it | Status |
+|---|---|---|---|
+| Compartment (OKE-POC) | Holds all project resources | Keeps the project apart from other work | Exists |
+| VCN and subnets | Private network with one public and one private subnet | Separates what is public from what is not | Exists |
+| Internet gateway | Connects the public subnet to the internet | The load balancer and ops-host need it | Exists |
+| NAT gateway | Lets private nodes reach out to the internet | Nodes need no public address | Exists |
+| Service gateway | Private path to Oracle services | Traffic to those services stays off the internet | Exists |
+| Compute (ops-host) | Runs Terraform and kubectl | One controlled place to manage the platform | Exists |
+| IAM (instance principal) | Lets ops-host call OCI | No API keys to store or leak | Exists |
+| Kubernetes Engine (OKE) | Runs the API and the worker | Scales pods and replaces failed ones | Planned |
+| Load Balancer | Takes in user traffic | Sends traffic only to healthy targets | Planned |
+| Container Registry | Stores container images | Works with OCI access rules | Planned |
+| Database (engine not chosen) | Stores businesses, slots and bookings | Needed to stop double bookings safely | Planned |
+| Vault | Stores secrets | Keeps passwords out of the repo | Planned |
+| Logging and Monitoring | Collects logs and metrics | Shows problems and proves the targets | Planned |
+| Reminder sending (service not chosen) | Delivers reminders to customers | Email is the likely first choice | Planned |
+
+The reasons behind the main choices are in [decisions.md](decisions.md).

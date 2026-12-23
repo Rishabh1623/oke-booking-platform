@@ -1,0 +1,5 @@
+# Copy this file to terraform.tfvars and fill in your own values.
+# terraform.tfvars is gitignored. Do not commit it.
+region           = "us-ashburn-1"
+compartment_ocid = "ocid1.compartment.oc1..replace-me"
+vcn_ocid         = "ocid1.vcn.oc1.iad.replace-me"

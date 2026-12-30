@@ -19,7 +19,7 @@ trap '"${run_psql[@]}" -c "drop database $database with (force)"' EXIT
 
 echo "Now $sessions sessions try to book the same slot at once."
 "${run_psql[@]}" -d "$database" -f - <<'SQL'
-insert into businesses (id, name) values ('00000000-0000-0000-0000-00000000000a', 'Test clinic A');
+insert into businesses (id, name, key_hash) values ('00000000-0000-0000-0000-00000000000a', 'Test clinic A', sha256('key'));
 insert into staff (id, business_id, name)
   values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'Staff A1');
 insert into customers (id, business_id, name, email)
@@ -32,7 +32,7 @@ password=$(kubectl get secret booking-db-booking-app -n booking -o jsonpath='{.d
 result=$({ echo "$password"; cat <<'SQL'
 begin;
 select set_config('app.business_id', '00000000-0000-0000-0000-00000000000a', true);
-insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000ac', '2030-01-07 10:00Z', '2030-01-07 10:30Z');
+insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at, code_hash) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000ac', '2030-01-07 10:00Z', '2030-01-07 10:30Z', sha256('code'));
 select pg_sleep(0.5);
 commit;
 SQL

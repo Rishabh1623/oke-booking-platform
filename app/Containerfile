@@ -1,0 +1,21 @@
+# One image runs both the API and the reminder worker.
+# Python 3.14, pinned by digest, so every build starts from the same base.
+FROM docker.io/library/python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore -r requirements.txt
+COPY booking booking
+# A user with no admin rights.
+USER 10001
+EXPOSE 8000
+CMD ["uvicorn", "booking.api:app", "--host", "0.0.0.0", "--port", "8000"]
+
+# Adds the tests. This stage is never pushed.
+FROM app AS test
+USER 0
+COPY requirements-test.txt .
+RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore -r requirements-test.txt
+COPY tests tests
+USER 10001
+CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]

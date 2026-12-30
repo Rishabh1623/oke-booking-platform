@@ -1,4 +1,4 @@
--- Checks the rules in schema.sql with made-up data. Run by scripts/test-db.sh.
+-- Checks the rules in the numbered files with made-up data. Run by scripts/test-db.sh.
 -- Any failed check stops the run. Everything is rolled back at the end.
 begin;
 
@@ -19,30 +19,30 @@ end $$;
 set local role booking_app;
 
 select set_config('app.business_id', '00000000-0000-0000-0000-00000000000a', true) \g /dev/null
-insert into businesses (id, name) values ('00000000-0000-0000-0000-00000000000a', 'Test clinic A');
+insert into businesses (id, name, key_hash) values ('00000000-0000-0000-0000-00000000000a', 'Test clinic A', sha256('key'));
 insert into staff (id, business_id, name) values
   ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'Staff A1'),
   ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000000a', 'Staff A2');
 insert into opening_hours values ('00000000-0000-0000-0000-00000000000a', 1, '09:00', '17:00');
 insert into customers (id, business_id, name, email) values
   ('00000000-0000-0000-0000-0000000000ac', '00000000-0000-0000-0000-00000000000a', 'Customer A', 'a@example.com');
-insert into bookings (id, business_id, staff_id, customer_id, starts_at, ends_at) values
+insert into bookings (id, business_id, staff_id, customer_id, starts_at, ends_at, code_hash) values
   ('00000000-0000-0000-0000-0000000000ab', '00000000-0000-0000-0000-00000000000a',
    '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000ac',
-   '2030-01-07 10:00Z', '2030-01-07 10:30Z');
+   '2030-01-07 10:00Z', '2030-01-07 10:30Z', sha256('code'));
 insert into reminders (business_id, booking_id, due_at) values
   ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000ab', '2030-01-06 10:00Z');
 
 select set_config('app.business_id', '00000000-0000-0000-0000-00000000000b', true) \g /dev/null
-insert into businesses (id, name) values ('00000000-0000-0000-0000-00000000000b', 'Test salon B');
+insert into businesses (id, name, key_hash) values ('00000000-0000-0000-0000-00000000000b', 'Test salon B', sha256('key'));
 insert into staff (id, business_id, name) values
   ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000000b', 'Staff B1');
 insert into customers (id, business_id, name, email) values
   ('00000000-0000-0000-0000-0000000000bc', '00000000-0000-0000-0000-00000000000b', 'Customer B', 'b@example.com');
-insert into bookings (id, business_id, staff_id, customer_id, starts_at, ends_at) values
+insert into bookings (id, business_id, staff_id, customer_id, starts_at, ends_at, code_hash) values
   ('00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-00000000000b',
    '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000bc',
-   '2030-01-07 10:00Z', '2030-01-07 10:30Z');
+   '2030-01-07 10:00Z', '2030-01-07 10:30Z', sha256('code'));
 insert into reminders (business_id, booking_id, due_at) values
   ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000bb', '2030-01-06 10:00Z');
 
@@ -56,15 +56,15 @@ declare
   c  constant uuid := '00000000-0000-0000-0000-0000000000ac';
 begin
   begin
-    insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at)
-    values (a, s1, c, '2030-01-07 10:15Z', '2030-01-07 10:45Z');
+    insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at, code_hash)
+    values (a, s1, c, '2030-01-07 10:15Z', '2030-01-07 10:45Z', sha256('code'));
     assert false, 'an overlapping booking was accepted';
   exception when exclusion_violation then null;
   end;
 
-  insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at) values
-    (a, s1, c, '2030-01-07 10:30Z', '2030-01-07 11:00Z'),
-    (a, s2, c, '2030-01-07 10:00Z', '2030-01-07 10:30Z');
+  insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at, code_hash) values
+    (a, s1, c, '2030-01-07 10:30Z', '2030-01-07 11:00Z', sha256('code')),
+    (a, s2, c, '2030-01-07 10:00Z', '2030-01-07 10:30Z', sha256('code'));
 
   begin
     update bookings set starts_at = '2030-01-07 10:15Z', ends_at = '2030-01-07 10:45Z'
@@ -74,8 +74,8 @@ begin
   end;
 
   update bookings set status = 'cancelled' where id = '00000000-0000-0000-0000-0000000000ab';
-  insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at)
-  values (a, s1, c, '2030-01-07 10:00Z', '2030-01-07 10:30Z');
+  insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at, code_hash)
+  values (a, s1, c, '2030-01-07 10:00Z', '2030-01-07 10:30Z', sha256('code'));
 
   begin
     update bookings set status = 'booked' where id = '00000000-0000-0000-0000-0000000000ab';
@@ -117,9 +117,9 @@ begin
   end;
 
   begin
-    insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at)
+    insert into bookings (business_id, staff_id, customer_id, starts_at, ends_at, code_hash)
     values (a, '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000bc',
-            '2030-01-08 10:00Z', '2030-01-08 10:30Z');
+            '2030-01-08 10:00Z', '2030-01-08 10:30Z', sha256('code'));
     assert false, 'A made a booking for a customer of B';
   exception when foreign_key_violation then null;
   end;
@@ -155,11 +155,21 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
+    perform key_hash from businesses;
+    assert false, 'the worker can read business key hashes';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform code_hash from bookings;
+    assert false, 'the worker can read booking code hashes';
+  exception when insufficient_privilege then null;
+  end;
+  begin
     update bookings set status = 'cancelled';
     assert false, 'the worker can change bookings';
   exception when insufficient_privilege then null;
   end;
 end $$;
-\echo 'PASS  the worker sees all reminders and can only mark them sent'
+\echo 'PASS  the worker sees all reminders, can only mark them sent, and cannot read hashes'
 
 rollback;

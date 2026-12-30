@@ -1,0 +1,6 @@
+# What the app uses directly. requirements.txt lists the exact version of everything.
+fastapi==0.170.4
+psycopg[binary]==3.3.11
+psycopg-pool==3.3.4
+tzdata==2026.6
+uvicorn==0.58.0

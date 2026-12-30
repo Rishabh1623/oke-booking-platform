@@ -1,4 +1,4 @@
--- Tables and rules for the booking platform. Run once, by scripts/apply-schema.sh.
+-- Tables and rules for the booking platform. Run by scripts/apply-schema.sh.
 
 -- Lets one constraint compare a staff member (equal) and a time range (overlapping).
 create extension if not exists btree_gist;

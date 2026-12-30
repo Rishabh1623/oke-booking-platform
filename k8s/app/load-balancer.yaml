@@ -1,0 +1,28 @@
+# The public HTTPS address of the API. scripts/deploy-app.sh fills in the security group.
+# Kubernetes creates the load balancer, so delete this Service before terraform destroy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: booking-api
+  namespace: booking
+  annotations:
+    oci.oraclecloud.com/load-balancer-type: lb
+    # 10 Mbps, the size that is free for the first load balancer.
+    service.beta.kubernetes.io/oci-load-balancer-shape: flexible
+    service.beta.kubernetes.io/oci-load-balancer-shape-flex-min: "10"
+    service.beta.kubernetes.io/oci-load-balancer-shape-flex-max: "10"
+    # Terraform manages the firewall rules, so Kubernetes must not open anything itself.
+    oci.oraclecloud.com/oci-network-security-groups: ${LB_NSG_ID}
+    service.beta.kubernetes.io/oci-load-balancer-security-list-management-mode: None
+    # The load balancer handles HTTPS with our certificate.
+    service.beta.kubernetes.io/oci-load-balancer-backend-protocol: HTTP
+    service.beta.kubernetes.io/oci-load-balancer-ssl-ports: "443"
+    service.beta.kubernetes.io/oci-load-balancer-tls-secret: booking-api-tls
+spec:
+  type: LoadBalancer
+  selector:
+    app: booking-api
+  ports:
+    - name: https
+      port: 443
+      targetPort: 8000

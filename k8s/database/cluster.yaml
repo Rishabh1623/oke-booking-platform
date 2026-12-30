@@ -42,6 +42,10 @@ spec:
       number: 1
       dataDurability: preferred
 
+  # On shutdown, waits 15 seconds for the app to disconnect, then closes its connections.
+  # The API keeps connections open, so the default of 3 minutes would delay a failover.
+  smartShutdownTimeout: 15
+
   # Never puts both copies on one node.
   affinity:
     enablePodAntiAffinity: true

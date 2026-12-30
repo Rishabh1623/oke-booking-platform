@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the design of the booking platform. It is a proof of concept. The network, cluster and worker nodes exist. The app is planned, not built. The [services table](#oci-services) shows what exists today.
+This document describes the design of the booking platform. It is a proof of concept. The network, cluster, worker nodes and database exist. The app is planned, not built. The [services table](#oci-services) shows what exists today.
 
 ## The problem
 
@@ -37,7 +37,7 @@ The platform does two things:
 
 ## Success criteria
 
-These are targets. Nothing has been measured yet.
+These are targets for the finished platform. The app is not built, so only the database has been tested. See [Results so far](#results-so-far).
 
 | Goal | Target | How we test it |
 |---|---|---|
@@ -48,6 +48,18 @@ These are targets. Nothing has been measured yet.
 | Reminders go out | 99% are sent within 5 minutes of the due time | Compare due times with sent times |
 
 The business goal is fewer no-shows. A proof of concept has no real customers, so we do not measure that here.
+
+### Results so far
+
+Measured on the database in December 2026.
+
+| Test | Result |
+|---|---|
+| 100 sessions try to book one slot at once | 1 booked, 99 refused |
+| Drain the node with the main database copy while bookings are written | 6.5 seconds without a confirmed booking. 0 of 130 confirmed bookings lost |
+| Restore a backup into a new database | Rows, rules and permissions all match |
+
+The drain was planned, so the main copy shut down cleanly. A sudden crash has not been tested and would probably take longer. Bookings tried during the switch fail, so the API must retry them.
 
 ## Layered design
 
@@ -66,8 +78,9 @@ flowchart TB
             subgraph nodes["OKE worker nodes"]
                 api["Booking API (planned)"]
                 worker["Reminder worker (planned)"]
+                db[("PostgreSQL main copy")]
+                db2[("PostgreSQL second copy")]
             end
-            db[("Shared database (planned)")]
         end
         nat["NAT gateway"]
     end
@@ -78,6 +91,7 @@ flowchart TB
     lb --> api
     api --> db
     worker --> db
+    db -->|copies each change| db2
     worker --> nat
     nat --> sender
     admin -->|SSH| ops
@@ -96,7 +110,7 @@ Two small services will run on OKE in the private subnet. The cluster exists, bu
 The cluster today:
 
 - **Type:** basic, on Kubernetes 1.36.6.
-- **Nodes:** two `VM.Standard.E5.Flex` nodes, each with 1 OCPU and 8 GB. The node pool can use all three availability domains, so the two nodes sit in different ones.
+- **Nodes:** two `VM.Standard.E5.Flex` nodes, each with 1 OCPU and 8 GB. The node pool uses availability domains 1 and 2, one node in each. Database volumes cannot leave their domain, so nodes must always return to the same two.
 - **Pod network:** VCN-native. Each pod gets an address from the private subnet, with up to 31 pods per node.
 
 The services:
@@ -106,7 +120,18 @@ The services:
 
 ### 3. Data
 
-One shared database holds the data for every business. Each tenant-owned row carries a `business_id`. A database rule stops two bookings for the same slot. The database has no public address. The engine will be chosen in a later step.
+One shared database holds the data for every business. Each tenant-owned row carries a `business_id`. A database rule stops two bookings for the same slot. The database has no public address.
+
+- **Engine:** PostgreSQL 18, run in the cluster by the CloudNativePG operator.
+- **Two copies:** one on each node. A booking is confirmed once both have saved it. If one copy is down, the other carries on alone.
+- **Separation:** row-level security limits the API to one business at a time. If the API does not say which business, it sees nothing.
+- **Users:** the API and the reminder worker each have their own user, with only the rights they need.
+- **Backups:** a script saves a copy to ops-host when someone runs it.
+
+Known gaps, accepted for a proof of concept:
+
+- Backups are not automatic, and they sit on one VM.
+- Any pod in the cluster can reach the database port. A password is still needed. Closing this needs a network policy engine such as Calico.
 
 ### 4. Operations
 
@@ -120,8 +145,8 @@ Security applies to every layer.
 - **Network:** worker nodes and the database are private. SSH to ops-host is limited to a known address.
 - **Kubernetes API:** it has no public address. Only ops-host, the nodes and the pods can reach it.
 - **Network security groups:** one group protects the Kubernetes API and one protects the nodes and pods. They share a subnet, so the groups keep their rules apart.
-- **Secrets:** secrets stay out of the repo. The plan is to keep them in OCI Vault.
-- **Data:** every query is limited to one business.
+- **Secrets:** secrets stay out of the repo. Database passwords are random and live in Kubernetes Secrets. The plan is to move them to OCI Vault.
+- **Data:** every query from the API is limited to one business.
 
 ## How a booking works
 
@@ -145,7 +170,7 @@ Security applies to every layer.
 | Kubernetes Engine (OKE) | Runs the API and the worker | Scales pods and replaces failed ones | Exists. The app is not built yet |
 | Load Balancer | Takes in user traffic | Sends traffic only to healthy targets | Planned |
 | Container Registry | Stores container images | Works with OCI access rules | Planned |
-| Database (engine not chosen) | Stores businesses, slots and bookings | Needed to stop double bookings safely | Planned |
+| Block Volume | Two 50 GB volumes, one for each database copy | Data stays when a pod or node is replaced | Exists |
 | Vault | Stores secrets | Keeps passwords out of the repo | Planned |
 | Logging and Monitoring | Collects logs and metrics | Shows problems and proves the targets | Planned |
 | Reminder sending (service not chosen) | Delivers reminders to customers | Email is the likely first choice | Planned |

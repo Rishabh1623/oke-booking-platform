@@ -14,27 +14,30 @@ The platform will:
 
 ## Status
 
-Step 2 is done: the cluster is running. The app is not built yet.
+Step 3 is done: the cluster and the database are running. The app is not built yet.
 
 | Part | Status |
 |---|---|
 | Architecture and decisions | Written |
 | Terraform sign-in and lookup of the existing network | Working |
 | OKE cluster and worker nodes | Working |
-| Database | Planned |
+| PostgreSQL with two copies and automatic failover | Working |
 | Booking API and reminder worker | Planned |
 | Load tests against the targets | Planned |
 
 ## Read more
 
 - [Architecture](docs/architecture.md): requirements, success criteria, layers and OCI services.
-- [Decisions](docs/decisions.md): four main choices and their trade-offs.
+- [Decisions](docs/decisions.md): five main choices and their trade-offs.
 
 ## Folders
 
 ```
 docs/        Design documents
 terraform/   Network rules, OKE cluster, worker nodes and lookups of existing OCI resources
+k8s/         The database operator and the database
+db/          Tables, rules and their tests
+scripts/     Database setup, tests, backup and restore
 CLAUDE.md    Working rules for the AI coding assistant used on this project
 ```
 
@@ -92,6 +95,37 @@ env:
   value: instance_principal
 ```
 
+## Create the database
+
+This creates two 50 GB block volumes, which cost money. Run these commands from the top folder of the repo:
+
+```bash
+# 1. The operator that runs PostgreSQL
+kubectl apply --server-side -k k8s/operator
+kubectl rollout status -n cnpg-system deploy/cnpg-controller-manager
+
+# 2. The passwords and the database
+kubectl apply -f k8s/database/namespace.yaml
+scripts/create-db-secrets.sh
+kubectl apply -f k8s/database/cluster.yaml
+kubectl wait -n booking cluster/booking-db --for=condition=Ready --timeout=10m
+
+# 3. The tests, then the tables
+scripts/test-db.sh
+scripts/apply-schema.sh
+```
+
+`scripts/test-db.sh` uses a temporary database, so it is safe to run at any time. Every line should say `PASS`.
+
+## Back up and restore
+
+```bash
+scripts/backup-db.sh
+scripts/restore-db.sh ~/booking-backups/<file> booking_restored
+```
+
+Backups go to `~/booking-backups`. Restore always makes a new database and refuses to touch one that exists. Backups stay on ops-host, so copy important ones somewhere else.
+
 ## Cost
 
 Estimates from Oracle's list prices in December 2026, for a 31-day month in US dollars:
@@ -101,13 +135,45 @@ Estimates from Oracle's list prices in December 2026, for a 31-day month in US d
 | 2 worker nodes | $2.21 | $68 |
 | ops-host VM (1 OCPU, 12 GB) | $1.30 | $40 |
 | Boot volumes (141 GB) | $0 | $0, within the 200 GB free allowance |
+| Database volumes (100 GB) | $0.06 | $2, for the 41 GB over the free allowance |
 | Basic cluster | $0 | $0 |
-| **Total** | **about $3.50** | **about $109** |
+| **Total** | **about $3.60** | **about $110** |
 
-**Pause the nodes.** Set `node_count = 0` in `terraform.tfvars` and run `terraform apply`. This deletes the nodes and stops their cost. The cluster stays. Set it back to 2 and apply again to resume.
+### Pause the nodes
 
-**Remove everything.** Run `terraform destroy`. This removes the cluster, nodes and network rules. The VCN, subnets and ops-host stay, because Terraform only looks them up.
+This stops the cost of the nodes. The volumes stay and still count towards storage.
+
+1. Stop the database, and wait until `kubectl get pods -n booking` shows no pods:
+
+   ```bash
+   kubectl annotate cluster booking-db -n booking --overwrite cnpg.io/hibernation=on
+   ```
+
+2. Set `node_count = 0` in `terraform.tfvars` and run `terraform apply`.
+
+To resume, set `node_count = 2` and apply. When both nodes are `Ready`, start the database:
+
+```bash
+kubectl annotate cluster booking-db -n booking --overwrite cnpg.io/hibernation=off
+```
+
+### Remove everything
+
+**This deletes all bookings.** Take a backup first if you want to keep them.
+
+Delete the database before the cluster. Kubernetes made its volumes, so Terraform does not know about them and would leave them behind.
+
+1. Delete the database and its volumes:
+
+   ```bash
+   kubectl delete cluster booking-db -n booking
+   ```
+
+2. Wait until `kubectl get pv` says `No resources found`.
+3. Run `terraform destroy` in the `terraform` folder.
+
+The VCN, subnets and ops-host stay, because Terraform only looks them up.
 
 ## Secrets
 
-There are no API keys in this project. Real values go in `terraform.tfvars`, which git ignores. The kubeconfig stays in your home folder, outside the repo.
+There are no API keys in this project. Real values go in `terraform.tfvars`, which git ignores. The kubeconfig stays in your home folder, outside the repo. Database passwords are random and live only in Kubernetes Secrets.

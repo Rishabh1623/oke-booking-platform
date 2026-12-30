@@ -1,6 +1,6 @@
 # Design decisions
 
-This document records four main choices and what we give up with each one. The full design is in [architecture.md](architecture.md).
+This document records five main choices and what we give up with each one. The full design is in [architecture.md](architecture.md).
 
 | # | Decision | Choice |
 |---|---|---|
@@ -8,6 +8,7 @@ This document records four main choices and what we give up with each one. The f
 | 2 | OKE or OCI Container Instances | OKE |
 | 3 | Private or public worker nodes | Private worker nodes |
 | 4 | Basic or enhanced cluster | Basic cluster |
+| 5 | Database in the cluster or managed by OCI | In the cluster |
 
 ## 1. Shared database or one per business
 
@@ -36,7 +37,7 @@ The businesses are small, so a database for each would cost too much and take to
 
 ### What we give up
 
-- **Weaker separation.** One missed filter could show data to the wrong business. We plan to reduce this risk in two ways: limit access by `business_id` in one place in the code, and test that one business cannot read the data of another. If the engine supports row-level rules, we will use those too.
+- **Weaker separation.** One missed filter could show data to the wrong business. We reduce this risk in two ways: limit access by `business_id` in one place in the code, and test that one business cannot read the data of another. We also use PostgreSQL row-level security, so the database itself refuses the wrong rows.
 - **Shared load.** A very busy business can slow the others.
 - **Harder restores.** We cannot simply restore one business from a backup.
 
@@ -158,3 +159,41 @@ The fee would cost more than both worker nodes together, which are about $68 a m
 
 - Pods need their own access to OCI services.
 - Real businesses depend on the platform.
+
+## 5. Database in the cluster or managed by OCI
+
+### Context
+
+The platform needs PostgreSQL. It must keep working when one node fails. A block volume can only be used in one availability domain, so a single copy could not move to the other node.
+
+### Options
+
+| | In the cluster | OCI Database with PostgreSQL |
+|---|---|---|
+| Extra cost | About $2 a month for storage. It runs on nodes we already pay for | $0.098 per OCPU hour, about $73 a month for one OCPU. Storage is extra |
+| Failover | Handled by the CloudNativePG operator. We test it | Handled by OCI |
+| Backups | Our job | Handled by OCI |
+| Updates | Our job | Mostly handled by OCI |
+| Shares resources with the app | Yes | No |
+| Moving to another cloud | Easy. It is standard PostgreSQL and Kubernetes | Data can move, but the setup is specific to OCI |
+
+The price is from Oracle's public price list, December 2026.
+
+### Choice
+
+In the cluster, with two copies on different nodes.
+
+### Why
+
+It costs far less, and it meets the node failure target for the database. In a planned drain, bookings stopped for 6.5 seconds and no confirmed booking was lost.
+
+### What we give up
+
+- **Hands-off care.** We look after backups, updates and problems ourselves.
+- **Separate resources.** A busy app and the database compete for the same two small nodes.
+- **Simple shutdown.** The database must be stopped before the nodes are paused, and deleted before the cluster is removed.
+
+### When to change our mind
+
+- Real businesses depend on the platform. A managed database is then the better choice.
+- Load tests show that the app and the database slow each other down.

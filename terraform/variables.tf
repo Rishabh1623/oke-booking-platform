@@ -95,6 +95,12 @@ variable "node_memory_gb" {
   default     = 8
 }
 
+variable "allow_streamlit_cloud" {
+  description = "Lets apps on Streamlit Community Cloud reach the booking API. Other people's apps share these addresses."
+  type        = bool
+  default     = false
+}
+
 variable "api_allowed_cidrs" {
   description = "Public addresses that may open the booking API, each written like 203.0.113.10/32."
   type        = set(string)

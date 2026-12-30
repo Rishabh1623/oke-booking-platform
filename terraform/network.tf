@@ -86,6 +86,31 @@ resource "oci_core_network_security_group_security_rule" "workers_from_api" {
   source                    = oci_core_network_security_group.api.id
 }
 
+# The addresses that Streamlit Community Cloud apps connect from. They can change without notice.
+# Source: https://docs.streamlit.io/deploy/streamlit-community-cloud/status
+locals {
+  streamlit_cloud_cidrs = [
+    "35.230.127.150/32",
+    "35.203.151.101/32",
+    "34.19.100.134/32",
+    "34.83.176.217/32",
+    "35.230.58.211/32",
+    "35.203.187.165/32",
+    "35.185.209.55/32",
+    "34.127.88.74/32",
+    "34.127.0.121/32",
+    "35.230.78.192/32",
+    "35.247.110.67/32",
+    "35.197.92.111/32",
+    "34.168.247.159/32",
+    "35.230.56.30/32",
+    "34.127.33.101/32",
+    "35.227.190.87/32",
+    "35.199.156.97/32",
+    "34.82.135.155/32",
+  ]
+}
+
 # Controls who can reach the load balancer.
 resource "oci_core_network_security_group" "load_balancer" {
   compartment_id = var.compartment_ocid
@@ -95,7 +120,7 @@ resource "oci_core_network_security_group" "load_balancer" {
 
 # Lets only the listed addresses open the booking API over HTTPS.
 resource "oci_core_network_security_group_security_rule" "load_balancer_from_allowed" {
-  for_each = var.api_allowed_cidrs
+  for_each = setunion(var.api_allowed_cidrs, var.allow_streamlit_cloud ? local.streamlit_cloud_cidrs : [])
 
   network_security_group_id = oci_core_network_security_group.load_balancer.id
   description               = "HTTPS from an allowed address"

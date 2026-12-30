@@ -36,6 +36,7 @@ Step 4 is done: the platform is running and can take bookings. Load tests are ne
 docs/        Design documents
 terraform/   Network rules, OKE cluster, worker nodes and lookups of existing OCI resources
 app/         Booking API, reminder worker and their tests
+demo/        Streamlit demo page that calls the API
 k8s/         The database operator, the database and the app
 db/          Tables, rules and their tests
 scripts/     Setup, tests, deploy, backup and restore
@@ -150,6 +151,24 @@ To see the reminders:
 ```bash
 kubectl logs -n booking deploy/reminder-worker
 ```
+
+## Try the demo page
+
+A small Streamlit page to book, move and cancel visits, and to manage a business. Please use made-up names and emails only.
+
+**On ops-host:** run this, then open `http://localhost:8501`. VS Code can forward the port to your computer.
+
+```bash
+scripts/run-demo.sh <business id>
+```
+
+**On Streamlit Community Cloud:**
+
+1. Set `allow_streamlit_cloud = true` in `terraform.tfvars` and apply. This lets Streamlit's published addresses reach the API. Other people's Streamlit apps share those addresses, and the API has no request limits, so turn it off after the demo.
+2. Run `scripts/show-demo-settings.sh <business id>` and copy the output.
+3. At `share.streamlit.io`, create an app from this repo with the main file `demo/app.py`. Under **Advanced settings**, choose Python 3.14 and paste the output into **Secrets**.
+
+Never put the business key in the settings.
 
 ## Back up and restore
 

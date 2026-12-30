@@ -1,6 +1,6 @@
 # Design decisions
 
-This document records five main choices and what we give up with each one. The full design is in [architecture.md](architecture.md).
+This document records six main choices and what we give up with each one. The full design is in [architecture.md](architecture.md).
 
 | # | Decision | Choice |
 |---|---|---|
@@ -9,6 +9,7 @@ This document records five main choices and what we give up with each one. The f
 | 3 | Private or public worker nodes | Private worker nodes |
 | 4 | Basic or enhanced cluster | Basic cluster |
 | 5 | Database in the cluster or managed by OCI | In the cluster |
+| 6 | Keys and codes or user accounts | Keys and codes |
 
 ## 1. Shared database or one per business
 
@@ -185,7 +186,7 @@ In the cluster, with two copies on different nodes.
 
 ### Why
 
-It costs far less, and it meets the node failure target for the database. In a planned drain, bookings stopped for 6.5 seconds and no confirmed booking was lost.
+It costs far less, and it meets the node failure target for the database. When the main database pod was deleted during bookings, the slowest booking took 3.1 seconds and none were lost.
 
 ### What we give up
 
@@ -197,3 +198,38 @@ It costs far less, and it meets the node failure target for the database. In a p
 
 - Real businesses depend on the platform. A managed database is then the better choice.
 - Load tests show that the app and the database slow each other down.
+
+## 6. Keys and codes or user accounts
+
+### Context
+
+The database keeps businesses apart, but only if the API knows which business is calling. Customers must also be able to change their own booking and nobody else's.
+
+### Options
+
+| | Keys and codes | User accounts |
+|---|---|---|
+| For the customer | No sign-up. They get a secret code when they book | Must sign up and remember a password |
+| For the business | One secret key | One account for each person |
+| Work to build | Low | High. Needs passwords, resets and sessions, or an outside sign-in service |
+| Who did what | We know the business, not the person | We know the person |
+| If a secret leaks | Whoever has it can use it | A person can change their password |
+
+### Choice
+
+A secret key for each business and a secret code for each booking. They are long and random, shown once, and stored only as hashes.
+
+### Why
+
+Customers can book in one step, with no account to make. It is also far less code to build and protect, which suits a proof of concept.
+
+### What we give up
+
+- **Replacing a key.** There is no way to do this yet. A leaked business key stays valid.
+- **Knowing the person.** Everyone at a business shares one key.
+- **Finding a lost code.** A customer who loses it must contact the business, and the API has no way yet for the business to cancel for them.
+
+### When to change our mind
+
+- A business has several staff who need different rights.
+- Real customer data is stored.

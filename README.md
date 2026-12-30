@@ -1,6 +1,6 @@
 # OKE booking platform
 
-A booking and reminder platform for small clinics and salons, designed for Oracle Cloud. It is a portfolio proof of concept that shows how to design a container platform on Oracle Kubernetes Engine (OKE).
+A booking and reminder platform for small clinics and salons, running on Oracle Cloud. It is a portfolio proof of concept that shows how to design a container platform on Oracle Kubernetes Engine (OKE).
 
 ## The problem
 
@@ -14,7 +14,7 @@ The platform will:
 
 ## Status
 
-Step 3 is done: the cluster and the database are running. The app is not built yet.
+Step 4 is done: the platform is running and can take bookings. Load tests are next. Reminders are written to a log for now, not emailed.
 
 | Part | Status |
 |---|---|
@@ -22,22 +22,23 @@ Step 3 is done: the cluster and the database are running. The app is not built y
 | Terraform sign-in and lookup of the existing network | Working |
 | OKE cluster and worker nodes | Working |
 | PostgreSQL with two copies and automatic failover | Working |
-| Booking API and reminder worker | Planned |
+| Booking API over HTTPS, and reminder worker | Working |
 | Load tests against the targets | Planned |
 
 ## Read more
 
 - [Architecture](docs/architecture.md): requirements, success criteria, layers and OCI services.
-- [Decisions](docs/decisions.md): five main choices and their trade-offs.
+- [Decisions](docs/decisions.md): six main choices and their trade-offs.
 
 ## Folders
 
 ```
 docs/        Design documents
 terraform/   Network rules, OKE cluster, worker nodes and lookups of existing OCI resources
-k8s/         The database operator and the database
+app/         Booking API, reminder worker and their tests
+k8s/         The database operator, the database and the app
 db/          Tables, rules and their tests
-scripts/     Database setup, tests, backup and restore
+scripts/     Setup, tests, deploy, backup and restore
 CLAUDE.md    Working rules for the AI coding assistant used on this project
 ```
 
@@ -50,7 +51,7 @@ You need:
 - Terraform 1.17 or later
 - the OCI command line tool, for the connection step
 - an existing compartment, and a VCN with a public and a private subnet. The private subnet needs a NAT gateway and a service gateway.
-- a VM in that VCN, allowed as an instance principal to manage clusters, nodes and network rules in the compartment
+- a VM in that VCN, allowed as an instance principal to manage clusters, nodes, network rules and image repositories in the compartment
 - room in your OCI limits for 2 E5 OCPUs and 16 GB of memory
 
 Run these commands on that VM:
@@ -64,7 +65,7 @@ terraform plan
 terraform apply
 ```
 
-On the first run, the plan should say `9 to add, 0 to change, 0 to destroy`. After the apply, a new plan should say `No changes`.
+On the first run, the plan should say `15 to add, 0 to change, 0 to destroy`. After the apply, a new plan should say `No changes`.
 
 Keep `terraform.tfstate`. It is how Terraform knows what it created. Git ignores it.
 
@@ -117,6 +118,39 @@ scripts/apply-schema.sh
 
 `scripts/test-db.sh` uses a temporary database, so it is safe to run at any time. Every line should say `PASS`.
 
+## Start the app
+
+You also need `podman` on ops-host. Run these commands from the top folder of the repo:
+
+```bash
+scripts/test-app.sh           # tests on a throwaway database on this machine
+scripts/build-image.sh        # builds the image and pushes it to Oracle's registry
+scripts/create-tls-cert.sh    # makes the HTTPS certificate, only needed once
+scripts/deploy-app.sh         # starts the app and shows its public address
+```
+
+After a change in `app/`, commit it, then run the build and deploy scripts again.
+
+Create a business. The secret key is shown only once:
+
+```bash
+scripts/create-business.sh "My salon" --timezone America/New_York
+```
+
+Then open `https://<EXTERNAL-IP>/docs` to try every API call. Your browser warns about the certificate, because it is self-made. Only the addresses in `api_allowed_cidrs` can open the page.
+
+| Who | Can do | Needs |
+|---|---|---|
+| Customer | See free slots and book | Nothing |
+| Customer | See, move or cancel a booking | The code from the booking, as `X-Booking-Code` |
+| Business | Add staff, set open times, list bookings | The business key, as `X-Business-Key` |
+
+To see the reminders:
+
+```bash
+kubectl logs -n booking deploy/reminder-worker
+```
+
 ## Back up and restore
 
 ```bash
@@ -136,14 +170,15 @@ Estimates from Oracle's list prices in December 2026, for a 31-day month in US d
 | ops-host VM (1 OCPU, 12 GB) | $1.30 | $40 |
 | Boot volumes (141 GB) | $0 | $0, within the 200 GB free allowance |
 | Database volumes (100 GB) | $0.06 | $2, for the 41 GB over the free allowance |
+| Load balancer (10 Mbps) | $0 | $0, the first one is free |
 | Basic cluster | $0 | $0 |
 | **Total** | **about $3.60** | **about $110** |
 
 ### Pause the nodes
 
-This stops the cost of the nodes. The volumes stay and still count towards storage.
+This stops the cost of the nodes. The app is offline until you resume. The volumes stay and still count towards storage.
 
-1. Stop the database, and wait until `kubectl get pods -n booking` shows no pods:
+1. Stop the database, and wait until `kubectl get pods -n booking` shows no `booking-db` pods:
 
    ```bash
    kubectl annotate cluster booking-db -n booking --overwrite cnpg.io/hibernation=on
@@ -161,11 +196,12 @@ kubectl annotate cluster booking-db -n booking --overwrite cnpg.io/hibernation=o
 
 **This deletes all bookings.** Take a backup first if you want to keep them.
 
-Delete the database before the cluster. Kubernetes made its volumes, so Terraform does not know about them and would leave them behind.
+Delete the load balancer and the database before the cluster. Kubernetes made them, so Terraform does not know about them and would leave them behind.
 
-1. Delete the database and its volumes:
+1. Delete the load balancer, then the database and its volumes:
 
    ```bash
+   kubectl delete service booking-api -n booking
    kubectl delete cluster booking-db -n booking
    ```
 
@@ -176,4 +212,4 @@ The VCN, subnets and ops-host stay, because Terraform only looks them up.
 
 ## Secrets
 
-There are no API keys in this project. Real values go in `terraform.tfvars`, which git ignores. The kubeconfig stays in your home folder, outside the repo. Database passwords are random and live only in Kubernetes Secrets.
+There are no API keys in this project. Real values go in `terraform.tfvars`, which git ignores. The kubeconfig stays in your home folder, outside the repo. Database passwords are random and live only in Kubernetes Secrets, like the private key of the HTTPS certificate. Business keys and booking codes are stored only as hashes.

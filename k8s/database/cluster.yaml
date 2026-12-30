@@ -1,0 +1,61 @@
+# The PostgreSQL database: two copies on different nodes, with automatic failover.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: booking-db
+  namespace: booking
+spec:
+  instances: 2
+
+  # PostgreSQL 18.7. Pinned by digest, so we always run the exact image we tested.
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-202612280809-minimal-trixie@sha256:f438b123b736732a3632dd6475336f28f5ba6f0ae947f0a857d554b03d4d980d
+
+  # Creates the database and its owner. The operator makes the owner's password.
+  bootstrap:
+    initdb:
+      database: booking
+      owner: booking_owner
+      encoding: UTF8
+
+  # Users for the app. scripts/create-db-secrets.sh makes their passwords.
+  managed:
+    roles:
+      - name: booking_app
+        ensure: present
+        login: true
+        passwordSecret:
+          name: booking-db-booking-app
+      - name: reminder_worker
+        ensure: present
+        login: true
+        passwordSecret:
+          name: booking-db-reminder-worker
+
+  postgresql:
+    parameters:
+      max_connections: "150"
+      shared_buffers: 256MB
+
+    # Confirms a booking once both copies have it. If one copy is down, the other carries on.
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+
+  # Never puts both copies on one node.
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+
+  # 50 GB is the smallest OCI block volume. Each copy has its own.
+  storage:
+    storageClass: oci-bv
+    size: 50Gi
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi

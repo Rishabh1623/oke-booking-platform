@@ -1,0 +1,35 @@
+# Installs CloudNativePG, the free operator that runs PostgreSQL and handles failover.
+# The version is pinned, so a new release never changes the cluster by surprise.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.3/cnpg-1.30.3.yaml
+
+patches:
+  # Two copies on different nodes. With one, losing its node could delay failover by minutes.
+  - target:
+      kind: Deployment
+      name: cnpg-controller-manager
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: cnpg-controller-manager
+      spec:
+        replicas: 2
+        # Replaces one copy at a time, because there is no third node for a spare.
+        strategy:
+          type: RollingUpdate
+          rollingUpdate:
+            maxSurge: 0
+            maxUnavailable: 1
+        template:
+          spec:
+            affinity:
+              podAntiAffinity:
+                requiredDuringSchedulingIgnoredDuringExecution:
+                  - topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: cloudnative-pg

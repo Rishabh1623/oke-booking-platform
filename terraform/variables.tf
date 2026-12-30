@@ -72,6 +72,17 @@ variable "node_count" {
   default     = 2
 }
 
+variable "node_ad_numbers" {
+  description = "Availability domains for worker nodes. Do not change this while the database has volumes there."
+  type        = list(number)
+  default     = [1, 2]
+
+  validation {
+    condition     = length(var.node_ad_numbers) > 0 && alltrue([for n in var.node_ad_numbers : contains([1, 2, 3], n)])
+    error_message = "The node_ad_numbers value must list one or more of 1, 2 and 3."
+  }
+}
+
 variable "node_ocpus" {
   description = "OCPUs per worker node."
   type        = number

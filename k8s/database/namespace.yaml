@@ -1,0 +1,5 @@
+# Holds the booking platform: the database now, the API and reminder worker later.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: booking

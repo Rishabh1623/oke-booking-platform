@@ -54,9 +54,13 @@ resource "oci_containerengine_node_pool" "main" {
     size    = var.node_count
     nsg_ids = [oci_core_network_security_group.workers.id]
 
-    # Spreads nodes over the availability domains, so one outage does not take them all.
+    # Spreads nodes over the chosen availability domains, so one outage does not take them all.
+    # Database volumes cannot leave their domain, so new nodes must return to the same ones.
     dynamic "placement_configs" {
-      for_each = data.oci_identity_availability_domains.all.availability_domains
+      for_each = [
+        for ad in data.oci_identity_availability_domains.all.availability_domains :
+        ad if contains(var.node_ad_numbers, tonumber(regex("[0-9]+$", ad.name)))
+      ]
 
       content {
         availability_domain = placement_configs.value.name

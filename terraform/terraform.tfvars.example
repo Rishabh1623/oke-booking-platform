@@ -7,3 +7,6 @@ vcn_ocid         = "ocid1.vcn.oc1.iad.replace-me"
 private_subnet_ocid = "ocid1.subnet.oc1.iad.replace-me-private"
 public_subnet_ocid  = "ocid1.subnet.oc1.iad.replace-me-public"
 ops_host_ip         = "10.0.0.10"
+
+# Your own public address, and the public address of ops-host for tests.
+api_allowed_cidrs = ["203.0.113.10/32", "203.0.113.20/32"]

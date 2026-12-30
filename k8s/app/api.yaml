@@ -1,0 +1,116 @@
+# The booking API. scripts/deploy-app.sh fills in the image name.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking-api
+  namespace: booking
+spec:
+  # Two copies, so one can fail or restart while the other answers.
+  replicas: 2
+  selector:
+    matchLabels:
+      app: booking-api
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: booking-api
+    spec:
+      # Puts the copies on different nodes when both nodes are up.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: booking-api
+          matchLabelKeys:
+            - pod-template-hash
+      # The API never calls Kubernetes, so it gets no Kubernetes sign-in.
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: ${IMAGE}
+          ports:
+            - containerPort: 8000
+          env:
+            - name: PGHOST
+              value: booking-db-rw
+            - name: PGDATABASE
+              value: booking
+            # Encrypts the connection and checks that this really is our database.
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/booking-db/ca.crt
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: booking-db-booking-app
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: booking-db-booking-app
+                  key: password
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          lifecycle:
+            # Finishes open requests while the load balancer learns that this copy is going.
+            preStop:
+              sleep:
+                seconds: 5
+          resources:
+            requests:
+              cpu: 200m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: database-ca
+              mountPath: /etc/booking-db
+              readOnly: true
+      volumes:
+        # Only the public certificate. The same Secret also holds a private key.
+        - name: database-ca
+          secret:
+            secretName: booking-db-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+# Keeps one copy running while nodes are drained or updated.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: booking-api
+  namespace: booking
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: booking-api

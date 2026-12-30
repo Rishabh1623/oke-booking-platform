@@ -94,3 +94,18 @@ variable "node_memory_gb" {
   type        = number
   default     = 8
 }
+
+variable "api_allowed_cidrs" {
+  description = "Public addresses that may open the booking API, each written like 203.0.113.10/32."
+  type        = set(string)
+
+  validation {
+    condition     = length(var.api_allowed_cidrs) > 0 && alltrue([for c in var.api_allowed_cidrs : can(cidrhost(c, 0))])
+    error_message = "The api_allowed_cidrs value must list at least one address range, such as 203.0.113.10/32."
+  }
+
+  validation {
+    condition     = !contains(var.api_allowed_cidrs, "0.0.0.0/0")
+    error_message = "The booking API must not be open to the whole internet. It has no request limits."
+  }
+}

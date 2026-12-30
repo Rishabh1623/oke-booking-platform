@@ -1,0 +1,79 @@
+# The reminder worker. scripts/deploy-app.sh fills in the image name.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reminder-worker
+  namespace: booking
+spec:
+  # One copy is enough. If it stops, Kubernetes starts another and no reminder is lost.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: reminder-worker
+  template:
+    metadata:
+      labels:
+        app: reminder-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ${IMAGE}
+          command: ["python", "-m", "booking.worker"]
+          env:
+            - name: PGHOST
+              value: booking-db-rw
+            - name: PGDATABASE
+              value: booking
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/booking-db/ca.crt
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: booking-db-reminder-worker
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: booking-db-reminder-worker
+                  key: password
+          # The worker touches this file on every round. An old file means it is stuck.
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "find /tmp/alive -mmin -2 | grep -q ."]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: database-ca
+              mountPath: /etc/booking-db
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: database-ca
+          secret:
+            secretName: booking-db-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
+        - name: tmp
+          emptyDir: {}

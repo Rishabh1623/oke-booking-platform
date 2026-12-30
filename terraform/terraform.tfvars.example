@@ -3,3 +3,7 @@
 region           = "us-ashburn-1"
 compartment_ocid = "ocid1.compartment.oc1..replace-me"
 vcn_ocid         = "ocid1.vcn.oc1.iad.replace-me"
+
+private_subnet_ocid = "ocid1.subnet.oc1.iad.replace-me-private"
+public_subnet_ocid  = "ocid1.subnet.oc1.iad.replace-me-public"
+ops_host_ip         = "10.0.0.10"

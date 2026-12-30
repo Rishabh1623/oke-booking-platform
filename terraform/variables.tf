@@ -23,3 +23,63 @@ variable "vcn_ocid" {
     error_message = "The vcn_ocid value must start with \"ocid1.vcn.\"."
   }
 }
+
+variable "private_subnet_ocid" {
+  description = "OCID of the existing private subnet. Holds the Kubernetes API, nodes and pods."
+  type        = string
+
+  validation {
+    condition     = startswith(var.private_subnet_ocid, "ocid1.subnet.")
+    error_message = "The private_subnet_ocid value must start with \"ocid1.subnet.\"."
+  }
+}
+
+variable "public_subnet_ocid" {
+  description = "OCID of the existing public subnet. Load balancers will go here later."
+  type        = string
+
+  validation {
+    condition     = startswith(var.public_subnet_ocid, "ocid1.subnet.")
+    error_message = "The public_subnet_ocid value must start with \"ocid1.subnet.\"."
+  }
+}
+
+variable "ops_host_ip" {
+  description = "Private IP address of ops-host. The only machine outside the cluster that may reach the Kubernetes API."
+  type        = string
+
+  validation {
+    condition     = can(cidrhost("${var.ops_host_ip}/32", 0))
+    error_message = "The ops_host_ip value must be a single IP address, such as 10.0.0.10."
+  }
+}
+
+variable "kubernetes_version" {
+  description = "Kubernetes version for the cluster and nodes. Must match the version in node_image_name."
+  type        = string
+  default     = "v1.36.6"
+}
+
+variable "node_image_name" {
+  description = "Exact name of the node image. Pinned so a new Oracle image does not change the plan."
+  type        = string
+  default     = "Oracle-Linux-9.8-2026.11.20-0-OKE-1.36.6-2322"
+}
+
+variable "node_count" {
+  description = "Number of worker nodes. Set to 0 to pause compute cost."
+  type        = number
+  default     = 2
+}
+
+variable "node_ocpus" {
+  description = "OCPUs per worker node."
+  type        = number
+  default     = 1
+}
+
+variable "node_memory_gb" {
+  description = "Memory per worker node, in GB."
+  type        = number
+  default     = 8
+}

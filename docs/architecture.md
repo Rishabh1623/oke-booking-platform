@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the design of the booking platform. It is a proof of concept. Most of it is planned, not built. The [services table](#oci-services) shows what exists today.
+This document describes the design of the booking platform. It is a proof of concept. The network, cluster and worker nodes exist. The app is planned, not built. The [services table](#oci-services) shows what exists today.
 
 ## The problem
 
@@ -62,8 +62,11 @@ flowchart TB
             ops["ops-host VM"]
         end
         subgraph private["Private subnet 10.0.1.0/24"]
-            api["Booking API on OKE (planned)"]
-            worker["Reminder worker on OKE (planned)"]
+            k8s["Private Kubernetes API"]
+            subgraph nodes["OKE worker nodes"]
+                api["Booking API (planned)"]
+                worker["Reminder worker (planned)"]
+            end
             db[("Shared database (planned)")]
         end
         nat["NAT gateway"]
@@ -78,7 +81,8 @@ flowchart TB
     worker --> nat
     nat --> sender
     admin -->|SSH| ops
-    ops -->|Terraform and kubectl| private
+    ops -->|kubectl| k8s
+    k8s --> nodes
 ```
 
 ### 1. Edge
@@ -87,7 +91,15 @@ The load balancer sits in the public subnet. It is the only way in for app users
 
 ### 2. Application
 
-Two small services run on OKE in the private subnet.
+Two small services will run on OKE in the private subnet. The cluster exists, but the services are not built yet.
+
+The cluster today:
+
+- **Type:** basic, on Kubernetes 1.36.6.
+- **Nodes:** two `VM.Standard.E5.Flex` nodes, each with 1 OCPU and 8 GB. The node pool can use all three availability domains, so the two nodes sit in different ones.
+- **Pod network:** VCN-native. Each pod gets an address from the private subnet, with up to 31 pods per node.
+
+The services:
 
 - **Booking API:** handles requests from users. It keeps no state, so we can add more copies when it is busy.
 - **Reminder worker:** finds visits that are coming up and sends reminders. It runs apart from the API, so slow reminders do not slow down bookings.
@@ -106,6 +118,8 @@ Security applies to every layer.
 
 - **Identity:** access comes from IAM policies, not stored keys.
 - **Network:** worker nodes and the database are private. SSH to ops-host is limited to a known address.
+- **Kubernetes API:** it has no public address. Only ops-host, the nodes and the pods can reach it.
+- **Network security groups:** one group protects the Kubernetes API and one protects the nodes and pods. They share a subnet, so the groups keep their rules apart.
 - **Secrets:** secrets stay out of the repo. The plan is to keep them in OCI Vault.
 - **Data:** every query is limited to one business.
 
@@ -128,7 +142,7 @@ Security applies to every layer.
 | Service gateway | Private path to Oracle services | Traffic to those services stays off the internet | Exists |
 | Compute (ops-host) | Runs Terraform and kubectl | One controlled place to manage the platform | Exists |
 | IAM (instance principal) | Lets ops-host call OCI | No API keys to store or leak | Exists |
-| Kubernetes Engine (OKE) | Runs the API and the worker | Scales pods and replaces failed ones | Planned |
+| Kubernetes Engine (OKE) | Runs the API and the worker | Scales pods and replaces failed ones | Exists. The app is not built yet |
 | Load Balancer | Takes in user traffic | Sends traffic only to healthy targets | Planned |
 | Container Registry | Stores container images | Works with OCI access rules | Planned |
 | Database (engine not chosen) | Stores businesses, slots and bookings | Needed to stop double bookings safely | Planned |

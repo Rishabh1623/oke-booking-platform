@@ -1,12 +1,13 @@
 # Design decisions
 
-This document records three main choices and what we give up with each one. The full design is in [architecture.md](architecture.md).
+This document records four main choices and what we give up with each one. The full design is in [architecture.md](architecture.md).
 
 | # | Decision | Choice |
 |---|---|---|
 | 1 | Shared database or one per business | Shared database |
 | 2 | OKE or OCI Container Instances | OKE |
 | 3 | Private or public worker nodes | Private worker nodes |
+| 4 | Basic or enhanced cluster | Basic cluster |
 
 ## 1. Shared database or one per business
 
@@ -119,3 +120,41 @@ Private nodes do not make the app safe on their own. We still need tight network
 ### When to change our mind
 
 We do not expect to. If an app needs a public entry point, we would add it to the load balancer and keep the nodes private.
+
+## 4. Basic or enhanced cluster
+
+### Context
+
+OKE has two cluster types. Both run the same Kubernetes and use the same worker nodes. They differ in price and extra features.
+
+### Options
+
+| | Basic | Enhanced |
+|---|---|---|
+| Cluster fee | None | $0.10 per hour, about $74 a month |
+| Uptime guarantee for the control plane | No | Yes |
+| Pods sign in to OCI as themselves (workload identity) | No | Yes |
+| Managed add-ons | No | Yes |
+| Virtual nodes | No | Yes |
+| Changing later | Can be upgraded to enhanced if it uses VCN-native networking | Cannot go back to basic |
+
+Sources: [Oracle's guide to enhanced and basic clusters](https://docs.oracle.com/iaas/Content/ContEng/Tasks/contengworkingwithenhancedclusters.htm) and Oracle's public price list, December 2026.
+
+### Choice
+
+A basic cluster with VCN-native networking.
+
+### Why
+
+The fee would cost more than both worker nodes together, which are about $68 a month. The app does not need the extra features yet. VCN-native networking keeps the upgrade open.
+
+### What we give up
+
+- **Workload identity.** If a pod needs to call an OCI service, such as Vault, it must sign in another way.
+- **An uptime guarantee.** Oracle does not promise a level of uptime for the control plane.
+- **Managed add-ons.** We install and update extra cluster tools ourselves.
+
+### When to change our mind
+
+- Pods need their own access to OCI services.
+- Real businesses depend on the platform.
